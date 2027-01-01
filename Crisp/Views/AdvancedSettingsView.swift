@@ -21,6 +21,10 @@ struct AdvancedGeneralTab: View {
             && physicalDisplays.filter { !$0.isBuiltin && $0.hasVolumeSlider }.count > 1
     }
 
+    private var showsFineVolumeSteps: Bool {
+        physicalDisplays.contains { !$0.isBuiltin && $0.hasVolumeSlider }
+    }
+
     private var hasBuiltinAndExternal: Bool {
         physicalDisplays.contains(where: { $0.isBuiltin }) && physicalDisplays.contains(where: { !$0.isBuiltin })
     }
@@ -106,6 +110,9 @@ struct AdvancedGeneralTab: View {
                 Toggle("Show Volume Sliders", isOn: $settings.showVolumeSliders)
                 if showsCombinedVolume {
                     Toggle("Show Combined Volume", isOn: $settings.showCombinedVolume)
+                }
+                if showsFineVolumeSteps {
+                    Toggle("Fine Volume Steps", isOn: $settings.fineVolumeSteps)
                 }
             }
             if showsAutoDisconnect {

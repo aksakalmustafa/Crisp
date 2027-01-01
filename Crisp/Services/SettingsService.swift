@@ -59,6 +59,7 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         static let smoothBrightness       = "crisp.smoothBrightnessChanges"
         static let showVolumeSliders      = "crisp.showVolumeSliders"
         static let showCombinedVolume     = "crisp.showCombinedVolume"
+        static let fineVolumeSteps        = "crisp.fineVolumeSteps"
         static let showConnectionSwitches = "crisp.showConnectionSwitches"
         static let showKeepAwakeInMenuBar = "crisp.showKeepAwakeInMenuBar"
         static let keepAwakeDisplaysOn    = "crisp.keepAwakeDisplaysOn"
@@ -108,6 +109,12 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
 
     @Published var showCombinedVolume: Bool = false {
         didSet { defaults.set(showCombinedVolume, forKey: Keys.showCombinedVolume) }
+    }
+
+    /// Volume keys and speaker buttons move a quarter-stop, the step Option+Shift gives, instead of a
+    /// sixteenth. Off by default; handy on monitors whose speaker steps are loud enough that 6% is a jump.
+    @Published var fineVolumeSteps: Bool = false {
+        didSet { defaults.set(fineVolumeSteps, forKey: Keys.fineVolumeSteps) }
     }
 
     /// Off by default: a control that blanks a screen does not belong under a stray click (#103).
@@ -259,6 +266,7 @@ final class SettingsService: ObservableObject, @unchecked Sendable {
         showVolumeSliders = defaults.object(forKey: Keys.showVolumeSliders) != nil
             ? defaults.bool(forKey: Keys.showVolumeSliders) : true
         showCombinedVolume = defaults.bool(forKey: Keys.showCombinedVolume)
+        fineVolumeSteps = defaults.bool(forKey: Keys.fineVolumeSteps)
         showConnectionSwitches = defaults.bool(forKey: Keys.showConnectionSwitches)
         showKeepAwakeInMenuBar = defaults.bool(forKey: Keys.showKeepAwakeInMenuBar)
         keepAwakeDisplaysOn = defaults.object(forKey: Keys.keepAwakeDisplaysOn) != nil

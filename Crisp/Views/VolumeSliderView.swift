@@ -5,6 +5,7 @@ import SwiftUI
 /// shares. No click-glide: audio has no reason to fade.
 struct VolumeSliderView: View {
     @ObservedObject var display: DisplayInfo
+    @ObservedObject private var settings = SettingsService.shared
     @State private var localVolume: Double = 0
     @State private var isDragging: Bool = false
 
@@ -39,7 +40,9 @@ struct VolumeSliderView: View {
         }
     }
 
-    private var volumeStep: Double { 100.0 / 16.0 }
+    private var volumeStep: Double {
+        settings.fineVolumeSteps ? BrightnessKeySteps.fineStep : BrightnessKeySteps.step
+    }
 
     private func step(_ delta: Double) {
         VolumeService.shared.setVolume(display.volume + delta, for: display)
@@ -67,6 +70,7 @@ struct CombinedVolumeBlock: View {
 struct CombinedVolumeSliderView: View {
     /// The externals; `speakers` filters on each use, since a volume probe can answer after the panel opens.
     let displays: [DisplayInfo]
+    @ObservedObject private var settings = SettingsService.shared
     @State private var localVolume: Double = 0
     @State private var isDragging: Bool = false
 
@@ -108,7 +112,9 @@ struct CombinedVolumeSliderView: View {
         .onAppear { localVolume = averageVolume }
     }
 
-    private var volumeStep: Double { BrightnessKeySteps.step }
+    private var volumeStep: Double {
+        settings.fineVolumeSteps ? BrightnessKeySteps.fineStep : BrightnessKeySteps.step
+    }
 
     private func step(_ delta: Double) {
         localVolume = max(0, min(100, averageVolume + delta))

@@ -442,6 +442,7 @@ final class BrightnessKeyService: @unchecked Sendable {
     /// Routes volume/mute to external speaker volume only when the default audio output is that monitor (#23):
     /// HDMI/DP audio has no macOS volume control otherwise. Other routes pass through.
     private func routeVolumePress(keyCode: Int, fine: Bool) -> Bool {
+        let fineStep = fine || SettingsService.shared.fineVolumeSteps
         // Consume only when a live volume-capable display owns the audio output.
         let targets = VolumeService.shared.volumeKeyTargets(in: DisplayManagerAccessor.shared.displays)
         guard let primary = targets.first else { return false }
@@ -454,7 +455,7 @@ final class BrightnessKeyService: @unchecked Sendable {
                 case Self.nxKeytypeMute:
                     service.toggleMute(for: target)
                 default:
-                    service.stepVolume(for: target, up: keyCode == Self.nxKeytypeSoundUp, fine: fine)
+                    service.stepVolume(for: target, up: keyCode == Self.nxKeytypeSoundUp, fine: fineStep)
                 }
             }
             if let screen = NSScreen.screen(for: primary.displayID) {
