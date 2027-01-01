@@ -9,3 +9,17 @@ enum DDCVolumeMax {
         return low == 0 ? 100 : low
     }
 }
+
+/// Speaker volume is written as an integer DDC level (0...max, usually 0...100). Fine steps move
+/// one raw level, so a 0...100 monitor advances 9 -> 10 -> 11 instead of rounding the brightness
+/// quarter-stop grid (1.5625%) to integers and skipping 10 and 12.
+enum VolumeSteps {
+    /// Fine step from a displayed percentage, clamped to 0...100.
+    static func fineNextPercent(from percent: Double, max maximum: UInt16, up: Bool) -> Double {
+        let scale = maximum == 0 ? 100.0 : Double(maximum)
+        let clamped = min(100.0, max(0.0, percent.isFinite ? percent : 0.0))
+        let current = (clamped / 100.0 * scale).rounded()
+        let target = min(scale, max(0.0, current + (up ? 1 : -1)))
+        return target / scale * 100.0
+    }
+}

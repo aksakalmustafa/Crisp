@@ -40,12 +40,14 @@ struct VolumeSliderView: View {
         }
     }
 
-    private var volumeStep: Double {
-        settings.fineVolumeSteps ? BrightnessKeySteps.fineStep : BrightnessKeySteps.step
-    }
+    private var volumeStep: Double { BrightnessKeySteps.step }
 
     private func step(_ delta: Double) {
-        VolumeService.shared.setVolume(display.volume + delta, for: display)
+        if settings.fineVolumeSteps {
+            VolumeService.shared.stepVolume(for: display, up: delta > 0, fine: true)
+        } else {
+            VolumeService.shared.setVolume(display.volume + delta, for: display)
+        }
     }
 }
 
@@ -112,12 +114,14 @@ struct CombinedVolumeSliderView: View {
         .onAppear { localVolume = averageVolume }
     }
 
-    private var volumeStep: Double {
-        settings.fineVolumeSteps ? BrightnessKeySteps.fineStep : BrightnessKeySteps.step
-    }
+    private var volumeStep: Double { BrightnessKeySteps.step }
 
     private func step(_ delta: Double) {
-        localVolume = max(0, min(100, averageVolume + delta))
+        if settings.fineVolumeSteps {
+            localVolume = VolumeSteps.fineNextPercent(from: averageVolume, max: 100, up: delta > 0)
+        } else {
+            localVolume = max(0, min(100, averageVolume + delta))
+        }
         setAll(localVolume)
     }
 

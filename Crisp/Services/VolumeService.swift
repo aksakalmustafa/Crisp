@@ -228,8 +228,11 @@ final class VolumeService: ObservableObject {
     func stepVolume(for display: DisplayInfo, up: Bool, fine: Bool = false) {
         if display.volumeBackend == .cec {
             cec[display.displayID]?.press(up ? .up : .down)
+        } else if fine {
+            let max = ddcMax[display.displayID] ?? 100
+            setVolume(VolumeSteps.fineNextPercent(from: display.volume, max: max, up: up), for: display)
         } else {
-            setVolume(BrightnessKeySteps.next(from: display.volume, up: up, fine: fine), for: display)
+            setVolume(BrightnessKeySteps.next(from: display.volume, up: up), for: display)
         }
     }
 
