@@ -236,6 +236,7 @@ class DisplayManager: ObservableObject {
             }
             Task {
                 await display.loadDetails()
+                ResolutionService.shared.restoreSavedModesForCurrentSet()
                 if !display.isBuiltin {
                     await self.autoEnableHiDPIIfNeeded(for: display)
                     await MirroredModeService.shared.reapplySaved(for: display)

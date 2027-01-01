@@ -61,7 +61,7 @@ class ArrangementService {
     /// commits `.permanently`: with `.forSession` macOS put its stored arrangement back at the next login
     /// (#193).
     private func applyOrigins(_ origins: [(id: CGDirectDisplayID, x: Int, y: Int)]) async -> Bool {
-        await CGHelpers.runWithTimeout(seconds: 10, fallback: false) {
+        let applied = await CGHelpers.runWithTimeout(seconds: 10, fallback: false) {
             var config: CGDisplayConfigRef?
             guard CGBeginDisplayConfiguration(&config) == .success,
                   let cfg = config else { return false }
@@ -80,5 +80,7 @@ class ArrangementService {
             }
             return true
         }
+        if applied { ResolutionService.shared.recordCurrentDisplaySet() }
+        return applied
     }
 }

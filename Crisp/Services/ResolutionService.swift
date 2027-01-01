@@ -14,18 +14,33 @@ final class ResolutionService: @unchecked Sendable {
         // Stale key from the old always-remember store this replaced; clearing it prevents
         // a future reader resurrecting a preference the user never set for this display set.
         UserDefaults.standard.removeObject(forKey: "crisp.ResolutionService.savedModesByUUID")
+        if let data = UserDefaults.standard.data(forKey: Self.savedSetsKey),
+           let decoded = try? JSONDecoder().decode([String: DisplaySetSnapshot].self, from: data) {
+            savedSets = decoded
+        }
     }
 
     nonisolated private static let log = Logger(subsystem: "com.crisp.app", category: "display")
 
     /// Held by attributes, not ioDisplayModeID, which macOS reassigns when the mode list rebuilds. See
     /// docs/display-notes.md (ResolutionService).
-    private struct SavedMode: Equatable {
+    private struct SavedMode: Equatable, Codable {
         let width: Int
         let height: Int
         let refresh: Double
         let hidpi: Bool
     }
+
+    /// One display set's last good modes and main display. Keyed by the sorted display UUIDs, so a
+    /// docked set and a single-display set keep independent memories (PR #152).
+    private struct DisplaySetSnapshot: Codable {
+        var modes: [String: SavedMode]
+        var main: String?
+    }
+
+    private static let savedSetsKey = "crisp.displayModesByDisplaySet"
+    private var savedSets: [String: DisplaySetSnapshot] = [:]
+    private var setRestoreTasks: [String: Task<Void, Never>] = [:]
 
     /// Each active display's mode as the screens went to sleep, keyed by uuid; replaced
     /// at each sleep. See docs/display-notes.md (ResolutionService).
@@ -42,7 +57,91 @@ final class ResolutionService: @unchecked Sendable {
                                       refresh: mode.refreshRate, hidpi: mode.pixelWidth > mode.width)
         }
         sleepModes = snapshot
+        recordCurrentDisplaySet()
         Self.log.notice("screens asleep: remembered \(snapshot.count, privacy: .public) display mode(s)")
+    }
+
+    private static func setKey(_ uuids: [String]) -> String {
+        uuids.sorted().joined(separator: "|")
+    }
+
+    private func currentDisplaySet() -> (key: String, snapshot: DisplaySetSnapshot)? {
+        var modes: [String: SavedMode] = [:]
+        var main: String?
+        for id in CGHelpers.onlineDisplays() {
+            guard let uuid = CGHelpers.uuidString(for: id),
+                  let mode = CGDisplayCopyDisplayMode(id) else { continue }
+            modes[uuid] = SavedMode(width: mode.width, height: mode.height,
+                                    refresh: mode.refreshRate, hidpi: mode.pixelWidth > mode.width)
+            if CGDisplayIsMain(id) != 0 { main = uuid }
+        }
+        guard !modes.isEmpty else { return nil }
+        return (Self.setKey(Array(modes.keys)), DisplaySetSnapshot(modes: modes, main: main))
+    }
+
+    /// Saves the current display set's modes and main display. Called on sleep, a user mode change and
+    /// arrangement changes, not on wake, so the bad default macOS restores cannot overwrite the memory.
+    func recordCurrentDisplaySet() {
+        guard let current = currentDisplaySet() else { return }
+        savedSets[current.key] = current.snapshot
+        if let data = try? JSONEncoder().encode(savedSets) {
+            UserDefaults.standard.set(data, forKey: Self.savedSetsKey)
+        }
+    }
+
+    /// macOS validates a display set's persisted mode before generating the panel's modes on reconnect,
+    /// fails with "no available match for persisted mode" and applies the default configuration. That
+    /// leaves LG HDR 5K on its lower mode while the other LG takes the main role. Once both displays are
+    /// online and their mode lists exist, put back the last good modes and main display for this set.
+    func restoreSavedModesForCurrentSet() {
+        guard let current = currentDisplaySet() else { return }
+        let key = current.key
+        guard setRestoreTasks[key] == nil else { return }
+        setRestoreTasks[key] = Task { @MainActor [weak self] in
+            defer { self?.setRestoreTasks.removeValue(forKey: key) }
+            await self?.performRestore(forSetKey: key)
+        }
+    }
+
+    private func performRestore(forSetKey key: String) async {
+        guard let current = currentDisplaySet(), current.key == key else { return }
+        guard let saved = savedSets[key] else {
+            savedSets[key] = current.snapshot
+            if let data = try? JSONEncoder().encode(savedSets) {
+                UserDefaults.standard.set(data, forKey: Self.savedSetsKey)
+            }
+            return
+        }
+        // The sleep snapshot path already handles a same-set wake restore.
+        if let sleep = sleepModes, Set(sleep.keys) == Set(current.snapshot.modes.keys) { return }
+
+        let onlineIDs = CGHelpers.onlineDisplays()
+        for (uuid, target) in saved.modes {
+            guard let id = onlineIDs.first(where: { CGHelpers.uuidString(for: $0) == uuid }),
+                  !MirroredModeService.shared.isActive(for: id) else { continue }
+            if let cur = CGDisplayCopyDisplayMode(id),
+               cur.width == target.width, cur.height == target.height,
+               (cur.pixelWidth > cur.width) == target.hidpi,
+               Self.refreshMatches(cur.refreshRate, target.refresh) { continue }
+            let match: (DisplayMode) -> Bool = {
+                $0.width == target.width && $0.height == target.height && $0.isHiDPI == target.hidpi &&
+                    Self.refreshMatches($0.refreshRate, target.refresh)
+            }
+            guard DisplayMode.availableModes(for: id).contains(where: match) else { continue }
+            let now = CGDisplayCopyDisplayMode(id)
+            Self.log.notice("display \(id, privacy: .public): came back on \(now?.width ?? 0, privacy: .public)x\(now?.height ?? 0, privacy: .public), restoring saved \(target.width, privacy: .public)x\(target.height, privacy: .public) for this display set")
+            let ok = await reapply(on: id, where: match) ?? false
+            Self.log.notice("display \(id, privacy: .public): saved mode restore \(ok ? "ok" : "failed", privacy: .public)")
+        }
+        if let mainUUID = saved.main,
+           let mainID = CGHelpers.onlineDisplays().first(where: { CGHelpers.uuidString(for: $0) == mainUUID }),
+           CGDisplayIsMain(mainID) == 0 {
+            let displays = DisplayManagerAccessor.shared.displays
+            if let target = displays.first(where: { $0.displayUUID == mainUUID }) {
+                let ok = await ArrangementService.shared.setAsMainDisplay(target.displayID, among: displays)
+                Self.log.notice("display \(target.displayID, privacy: .public): saved main display restore \(ok ? "ok" : "failed", privacy: .public)")
+            }
+        }
     }
 
     /// Match within 1 Hz (macOS reports fractional rates like 59.97 for a stored 60); 0 means
@@ -115,6 +214,7 @@ final class ResolutionService: @unchecked Sendable {
             sleepModes?[key] = SavedMode(width: mode.width, height: mode.height,
                                          refresh: mode.refreshRate, hidpi: mode.isHiDPI)
         }
+        if applied { recordCurrentDisplaySet() }
         return applied
     }
 
