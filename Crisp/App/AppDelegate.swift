@@ -255,7 +255,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         BrightnessService.shared.retryDDCBrightnessIfNeeded(for: display)
                         DisplayColorModeService.shared.restoreAfterWakeIfNeeded(for: display)
                     }
-                    ResolutionService.shared.restoreSavedModesForCurrentSet()
                     DitherService.shared.reapply()
                     // Once per wake, at the first pass that lists an external: toggle True Tone so
                     // macOS recomputes it (#131).
